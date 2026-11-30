@@ -120,7 +120,7 @@ fi
 GIT_DIR="$(git rev-parse --absolute-git-dir)"
 STAMP_FILE="$GIT_DIR/prepush-check.ok"
 LOG="$GIT_DIR/prepush-check.log"
-KEY="$(git rev-parse HEAD) $(git diff HEAD | git hash-object --stdin)"
+KEY="$(git rev-parse HEAD) $(git diff HEAD 2>/dev/null | git hash-object --stdin)"
 if [[ -f "$STAMP_FILE" && "$(cat "$STAMP_FILE")" == "$KEY" ]]; then
   exit 0
 fi
