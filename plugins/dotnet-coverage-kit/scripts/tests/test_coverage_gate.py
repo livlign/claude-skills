@@ -406,6 +406,13 @@ def prepush_checks():
         _write(repo, "Foo.cs", "class Foo { int x; }")
         rc, out = hook("git push")
         fails += check("prepush: a working-tree change invalidates the pass", rc == 0 and calls() == 3, out)
+        if os.name == "nt":
+            drive, rest = os.path.splitdrive(repo)
+            msys = "/" + drive[0].lower() + rest.replace("\\", "/")
+            _write(repo, "Foo.cs", "class Foo { int y; }")
+            rc, out = hook("cd %s && git push -q" % msys, STUB_FAIL="1")
+            fails += check("prepush: Git Bash drive path (cd /c/...) is recognised as this repo",
+                           rc == 2 and "BLOCKED" in out, out)
     return fails
 
 

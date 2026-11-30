@@ -51,6 +51,15 @@ if data.get("tool_name") not in (None, "Bash"):
     sys.exit(0)
 cmd = (data.get("tool_input") or {}).get("command") or ""
 cwd = data.get("cwd") or os.getcwd()
+
+def native(path):
+    # Git Bash on Windows writes drive paths as /d/projects/x. Windows Python reads that as
+    # D:/d/projects/x, which does not exist, and the push would silently look like another repo.
+    m = re.match(r"^/([A-Za-z])(/.*)?$", path)
+    if os.name == "nt" and m:
+        return m.group(1).upper() + ":" + (m.group(2) or "/")
+    return os.path.expanduser(path)
+
 for seg in re.split(r"&&|\|\||;|\||\n", cmd):
     seg = seg.strip()
     try:
@@ -62,13 +71,13 @@ for seg in re.split(r"&&|\|\||;|\||\n", cmd):
     if not words:
         continue
     if words[0] == "cd" and len(words) > 1:
-        cwd = os.path.normpath(os.path.join(cwd, os.path.expanduser(words[1])))
+        cwd = os.path.normpath(os.path.join(cwd, native(words[1])))
         continue
     if words[0] == "git":
         rest, where = words[1:], cwd
         while rest and rest[0].startswith("-"):
             if rest[0] == "-C" and len(rest) > 1:
-                where = os.path.normpath(os.path.join(where, rest[1])); rest = rest[2:]
+                where = os.path.normpath(os.path.join(where, native(rest[1]))); rest = rest[2:]
             elif rest[0] in ("-c",) and len(rest) > 1:
                 rest = rest[2:]
             else:
