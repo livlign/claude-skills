@@ -62,6 +62,45 @@ no kit checkout in sight (CI) is a silent no-op.
 
 ---
 
+## v0.18.0 New test projects no longer break CI, and a pre-push hook catches the rest locally
+
+**Detect:** `.claude/coverage/tools/pre-push-check.sh` is absent, OR the committed
+`.claude/settings.json` has no hook running it, OR the coverage workflow invokes
+`./.claude/coverage/tools/run-coverage.sh` without `bash`.
+
+**Apply:** three changes, from a review of 66 red coverage runs across six repos. About 70% were not
+caused by the change under review: 29 were a new test project missing from the `.sln`, the rest were
+CI plumbing. The remainder were real (test code not updated after a production change, a failing
+test) but surfaced only at the PR into master, weeks after the change merged to an integration branch.
+
+1. `run-coverage.sh` builds a discovered test project that is not in the solution instead of
+   hard-failing. Its tests run and count, so the silent-undercount trap stays closed (the `.trx`
+   backstop still fails a project that produced nothing). It prints a NOTE listing those projects.
+2. New `pre-push-check.sh`, installed by `kit-sync`. Wired as a Claude Code `PreToolUse` hook in the
+   repo's COMMITTED `.claude/settings.json`, it builds the solution and runs every test project (via
+   `run-coverage.sh` with `CHECK_ONLY=1`, so discovery and build logic exist once) before Claude runs
+   `git push` or `gh pr create` in that repo, and blocks the call on failure. It skips non-.NET
+   changes, other repos, and a commit that already passed. `SKIP_PREPUSH_CHECK=1` in the environment
+   that launched Claude Code is the human override. Add to `.claude/settings.json` (merge, do not
+   replace existing keys):
+
+   ```json
+   { "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command",
+       "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/coverage/tools/pre-push-check.sh\" <solution.sln>",
+       "timeout": 1800, "statusMessage": "Pre-push: build + unit tests" } ] } ] } }
+   ```
+
+   Use `"$CLAUDE_PROJECT_DIR"` as shown, not a relative path: a relative path resolves against the
+   shell's current directory, so a `git push` run from ANOTHER repo's folder executed that repo's copy
+   with this repo's solution name and was blocked (seen in the first rollout).
+   Also gitignore `coverage/` if it is not already (the check writes its results there).
+3. Invoke the scripts through `bash` in the workflow (`bash ./.claude/coverage/tools/run-coverage.sh`)
+   and in `report.sh`. A checkout that lost the executable bit died with "Permission denied".
+
+**Gate:** `auto` for 1 and 3 (no effect on what is measured: the same tests run, now even when the
+`.sln` is incomplete). The hook in 2 changes every developer's push, so it lands as a reviewed edit
+to `.claude/settings.json` in its own PR; `kit-sync` reports it as missing but never writes it.
+
 ## v0.17.0 A repo-local tool edit survives a sync, and the test-project exclude belongs in the manifest
 
 **Detect:** `.claude/coverage/tools/.kit-installed.json` is absent, OR `run-coverage.sh` was edited
