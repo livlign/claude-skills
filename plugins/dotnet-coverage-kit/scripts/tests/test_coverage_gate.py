@@ -326,7 +326,7 @@ jobs:
 
 
 PREPUSH_SETTINGS = """{ "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command",
-  "command": "bash .claude/coverage/tools/pre-push-check.sh App.sln", "timeout": 1800 } ] } ] } }
+  "command": "bash \\"$CLAUDE_PROJECT_DIR/.claude/coverage/tools/pre-push-check.sh\\" App.sln", "timeout": 1800 } ] } ] } }
 """
 
 PREPUSH = os.path.join(os.path.dirname(__file__), "..", "pre-push-check.sh")
@@ -468,6 +468,10 @@ def sync_checks():
                        "triggers besides pull_request" in out2, out2)
 
         fails += check("sync: flags an unwired pre-push hook", "pre-push hook is not wired" in out2, out2)
+        _write(d, ".claude/settings.json", PREPUSH_SETTINGS.replace('\\"$CLAUDE_PROJECT_DIR/', ''))
+        rc_rel, out_rel = run()
+        fails += check("sync: flags a relative hook path", "uses a relative path" in out_rel, out_rel)
+        os.remove(os.path.join(d, ".claude", "settings.json"))
         fails += check("sync: does NOT create .claude/settings.json",
                        not os.path.exists(os.path.join(d, ".claude", "settings.json")), out2)
         fails += check("sync: installs pre-push-check.sh",

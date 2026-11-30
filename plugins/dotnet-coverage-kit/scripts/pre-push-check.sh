@@ -4,8 +4,12 @@
 # the build or a test fails. Wired in the repo's committed .claude/settings.json:
 #
 #   { "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command",
-#       "command": "bash .claude/coverage/tools/pre-push-check.sh <solution.sln>",
+#       "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/coverage/tools/pre-push-check.sh\" <solution.sln>",
 #       "timeout": 1800, "statusMessage": "Pre-push: build + unit tests" } ] } ] } }
+#
+# Use "$CLAUDE_PROJECT_DIR" in the command, never a relative path: a relative path resolves against
+# the shell's CURRENT directory, so a push from another repo would run that repo's copy with this
+# repo's solution name and block it.
 #
 # Why a hook and not a rule in a doc: a rule is only as good as the reader. The hook runs for every
 # developer whose Claude Code opens this repo, with nothing to fetch or remember, and it costs no CI

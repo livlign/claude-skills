@@ -436,7 +436,7 @@ State the branch and commit you initialized against in the step 11 report, so th
 
    ```json
    { "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command",
-       "command": "bash .claude/coverage/tools/pre-push-check.sh <solution.sln>",
+       "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/coverage/tools/pre-push-check.sh\" <solution.sln>",
        "timeout": 1800, "statusMessage": "Pre-push: build + unit tests" } ] } ] } }
    ```
 

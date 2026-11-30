@@ -297,6 +297,11 @@ def check_prepush_hook(repo):
     except Exception:
         body = ""
     if "pre-push-check.sh" in body:
+        if "CLAUDE_PROJECT_DIR" not in body:
+            return ["the pre-push hook command uses a relative path; use "
+                    "`bash \"$CLAUDE_PROJECT_DIR/.claude/coverage/tools/pre-push-check.sh\" <solution.sln>`. "
+                    "A relative path resolves against the shell's current directory, so a push from "
+                    "another repo runs the wrong copy and is blocked."]
         return []
     return ["the pre-push hook is not wired: add a PreToolUse `Bash` hook running "
             "`bash .claude/coverage/tools/pre-push-check.sh <solution.sln>` to the committed "

@@ -86,10 +86,13 @@ test) but surfaced only at the PR into master, weeks after the change merged to 
 
    ```json
    { "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command",
-       "command": "bash .claude/coverage/tools/pre-push-check.sh <solution.sln>",
+       "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/coverage/tools/pre-push-check.sh\" <solution.sln>",
        "timeout": 1800, "statusMessage": "Pre-push: build + unit tests" } ] } ] } }
    ```
 
+   Use `"$CLAUDE_PROJECT_DIR"` as shown, not a relative path: a relative path resolves against the
+   shell's current directory, so a `git push` run from ANOTHER repo's folder executed that repo's copy
+   with this repo's solution name and was blocked (seen in the first rollout).
    Also gitignore `coverage/` if it is not already (the check writes its results there).
 3. Invoke the scripts through `bash` in the workflow (`bash ./.claude/coverage/tools/run-coverage.sh`)
    and in `report.sh`. A checkout that lost the executable bit died with "Permission denied".
