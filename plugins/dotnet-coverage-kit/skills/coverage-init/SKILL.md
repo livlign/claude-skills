@@ -397,6 +397,9 @@ State the branch and commit you initialized against in the step 11 report, so th
      `auto` manifest migrations, so a later kit release reaches this repo by running its own report
      instead of waiting for someone to copy files by hand. It never applies a `sign-off` migration
      and never edits a workflow.
+   - `.claude/coverage/tools/pre-push-check.sh` — copied from the kit's `scripts/`. The Claude Code
+     pre-push hook (see step 9b): builds and runs every test project before Claude pushes or opens
+     a PR in this repo, and blocks on failure.
    - `.claude/coverage/tools/report.sh` — copied from the kit's `scripts/`. One-command wrapper
      (collect + gate + write a dated `reports/<YYYY-MM-DD>/` with `REPORT.{md,html}` + generated
      `CANNOT-TEST.md`, one folder per run). It resolves `../refs` and `../reports`
@@ -425,8 +428,21 @@ State the branch and commit you initialized against in the step 11 report, so th
    misleading undercount (a real onboarding ran 596 of 2004 tests and reported 35% instead of
    82.9%). For any test project missing from the solution, tell the user to add it
    (`dotnet sln <solution> add <project>`) before relying on CI, and list the missing projects in
-   the step 11 report. `run-coverage.sh` now hard-fails on this, so an unfixed one breaks CI loudly
-   rather than undercounting, but catching it here avoids a red first run.
+   the step 11 report. `run-coverage.sh` builds such a project separately (so its tests still run and
+   count) and prints a NOTE, so this no longer breaks CI, but the solution should still list it.
+
+   **9b. Wire the pre-push hook.** Merge this into the repo's COMMITTED `.claude/settings.json`
+   (create it if absent; never replace existing keys or hooks), with the detected solution path:
+
+   ```json
+   { "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command",
+       "command": "bash .claude/coverage/tools/pre-push-check.sh <solution.sln>",
+       "timeout": 1800, "statusMessage": "Pre-push: build + unit tests" } ] } ] } }
+   ```
+
+   CI only runs on PRs into the production branch, so without this a broken build or test merged to
+   an integration branch is first seen weeks later. The hook runs on the developer's machine (no CI
+   minutes) for everyone whose Claude Code opens the repo. Validate the file parses as JSON.
 
    Then inspect `.github/workflows/` for existing workflow files. Decide, in this order:
 

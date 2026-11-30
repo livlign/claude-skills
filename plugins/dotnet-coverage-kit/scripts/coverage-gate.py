@@ -39,13 +39,13 @@ except ImportError:
 
 # Bumped whenever the installed tools/ scripts change in a way a repo should pick
 # up. report.sh prints it, so a stale copy in a repo is visible without diffing.
-KIT_VERSION = "2.4.0"
+KIT_VERSION = "2.5.0"
 
 # The PLUGIN version these scripts ship with (KIT_VERSION above tracks the script contract; this
 # tracks the kit release, and is bumped alongside .claude-plugin/plugin.json). It exists so that any
 # run can compare itself against the manifest's `kit_version:` stamp and say "this repo has not been
 # brought up to the current kit yet" without anyone having to remember to ask. See MIGRATIONS.md.
-KIT_SEMVER = "0.17.0"
+KIT_SEMVER = "0.18.0"
 
 # Section 7's heading text, used both to emit the heading and to build the banner's jump anchor via
 # _slug(). One constant so the link and the target cannot drift apart.

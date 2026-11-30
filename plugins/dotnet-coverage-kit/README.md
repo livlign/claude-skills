@@ -123,7 +123,7 @@ Shared (part of this toolkit, the same for every repo):
 - `rules/unit-testing.base.md`, `rules/coverage-report.base.md`
 - `skills/coverage-init`, `skills/generate-tests`, `skills/coverage-report`, `skills/coverage-redo`
 - `templates/coverage.runsettings`, `templates/coverage-manifest.yml`
-- `scripts/run-coverage.sh`
+- `scripts/run-coverage.sh`, `scripts/pre-push-check.sh`
 
 Per repo (created by `coverage-init`, owned by your team):
 - `.claude/coverage/refs/coverage-manifest.yml` — the plan (what to test, what to skip and why,
@@ -202,7 +202,7 @@ jobs:
           dotnet-version: '8.0.x'
 
       - name: Coverage
-        run: ./.claude/coverage/tools/run-coverage.sh <solution.sln> ./coverage
+        run: bash ./.claude/coverage/tools/run-coverage.sh <solution.sln> ./coverage
 
       - name: Publish coverage summary
         if: always()
@@ -247,6 +247,17 @@ Two setup steps make an armed check binding rather than decorative:
    up. Lowering it should be a reviewed manifest change, never a silent one.
 
 Developers get the same gate locally before pushing: `BASE=origin/master ./.claude/coverage/tools/report.sh`.
+
+### Catching breaks before the push (Claude Code hook)
+
+CI runs only on PRs into `master`, so a change merged to an integration branch can break the build
+or a test and nobody sees it until the release PR. `pre-push-check.sh` closes that gap for free: wired
+as a `PreToolUse` hook in the repo's committed `.claude/settings.json`, it builds the solution and
+runs every test project (no coverage, `CHECK_ONLY=1`) before Claude runs `git push` or
+`gh pr create` in that repo, and blocks the call with the compiler or test errors when anything
+fails, so Claude fixes it first. It skips other commands, other repos, changes with no .NET files,
+and a commit that already passed. A human can bypass it by starting Claude Code with
+`SKIP_PREPUSH_CHECK=1`. `kit-sync` reports a repo where the hook is not wired.
 
 Want the full browsable HTML report too? Upload `coverage/html` as a build artifact
 (`actions/upload-artifact`). Want per-line annotations on changed code and history over

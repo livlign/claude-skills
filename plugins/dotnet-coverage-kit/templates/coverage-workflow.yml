@@ -147,7 +147,10 @@ jobs:
       # run-coverage.sh hard-fails if a discovered test project is missing from the solution or emits
       # no results, so a silent undercount cannot slip through.
       - name: Coverage
-        run: ./.claude/coverage/tools/run-coverage.sh <solution.sln> ./coverage .claude/coverage/refs/coverage.runsettings "${{ steps.filter.outputs.value }}"
+        # Invoked through `bash`, not as ./run-coverage.sh: a checkout on a runner can lose the
+        # executable bit (a Windows commit, a zip import), and the direct form then dies with
+        # "Permission denied" before any test runs.
+        run: bash ./.claude/coverage/tools/run-coverage.sh <solution.sln> ./coverage .claude/coverage/refs/coverage.runsettings "${{ steps.filter.outputs.value }}"
 
       # Ratchet + diff coverage on changed lines + scope-change guard, all measured and published to
       # the PR summary. Whether a breach FAILS the job is decided by the manifest's `gate.enforce`

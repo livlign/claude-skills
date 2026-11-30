@@ -13,11 +13,18 @@ if [[ -z "$SOLUTION" ]]; then
   exit 1
 fi
 
-if ! dotnet tool list -g | grep -q 'dotnet-coverage'; then
-  dotnet tool install -g dotnet-coverage
-fi
-if ! dotnet tool list -g | grep -q 'dotnet-reportgenerator-globaltool'; then
-  dotnet tool install -g dotnet-reportgenerator-globaltool
+# CHECK_ONLY=1: build and run every test project, nothing else. No coverage collection, no
+# ReportGenerator, no global tool installs. Used by pre-push-check.sh (the Claude Code hook) so the
+# local pre-push check and CI share ONE discovery + build path and cannot drift apart.
+CHECK_ONLY="${CHECK_ONLY:-}"
+
+if [[ -z "$CHECK_ONLY" ]]; then
+  if ! dotnet tool list -g | grep -q 'dotnet-coverage'; then
+    dotnet tool install -g dotnet-coverage
+  fi
+  if ! dotnet tool list -g | grep -q 'dotnet-reportgenerator-globaltool'; then
+    dotnet tool install -g dotnet-reportgenerator-globaltool
+  fi
 fi
 
 # Optional 4th arg / FILEFILTER env: ReportGenerator file filter to scope the report to this
@@ -69,11 +76,15 @@ if [[ ${#TEST_PROJECTS[@]} -eq 0 ]]; then
   exit 1
 fi
 
-# Guard against the SILENT-UNDERCOUNT trap. A discovered test project that is NOT a member of the
-# solution never gets built by `dotnet build <sln>`, so `dotnet test --no-build` finds no fresh
-# output, runs 0 tests, and still exits 0: a misleadingly low number with no error. (Real incident:
-# 2 of 6 test projects were missing from the .sln, so CI ran 596 of 2004 tests and reported 35%
-# instead of 82.9%.) Fail loudly here instead of trusting the low number.
+# The SILENT-UNDERCOUNT trap: a discovered test project that is NOT a member of the solution is never
+# built by `dotnet build <sln>`, so `dotnet test --no-build` finds no fresh output and runs 0 tests.
+# (Real incident: 2 of 6 test projects were missing from the .sln, so CI ran 596 of 2004 tests and
+# reported 35% instead of 82.9%.)
+# This used to HARD-FAIL, which made it the most common red build across repos: every new test
+# project added without a matching `dotnet sln add` broke CI for everyone, for a reason unrelated to
+# the change under review. Building those projects explicitly closes the same trap without the
+# breakage: they are compiled and their tests run and count. The .trx backstop below still fails the
+# job if any project produced no results.
 # `dotnet sln list` prints project paths as stored in the .sln (backslashes on Windows-authored
 # solutions), so normalize separators and compare by filename, which is stable across OSes.
 SLN_LIST="$(dotnet sln "$SOLUTION" list 2>/dev/null | tr '\\' '/')"
@@ -85,25 +96,31 @@ for proj in "${TEST_PROJECTS[@]}"; do
   fi
 done
 if [[ ${#MISSING[@]} -gt 0 ]]; then
-  {
-    echo "ERROR: the following test project(s) are NOT members of $SOLUTION."
-    echo "A clean checkout never builds them, so coverage would silently undercount"
-    echo "(dotnet test --no-build runs 0 tests and still exits 0):"
-    for p in "${MISSING[@]}"; do echo "  - $p"; done
-    echo "Fix: add each to the solution, e.g. dotnet sln \"$SOLUTION\" add <project>, then re-run."
-  } >&2
-  exit 1
+  echo "NOTE: ${#MISSING[@]} test project(s) are not in $SOLUTION; building them separately so their"
+  echo "tests still run. Consider \`dotnet sln \"$SOLUTION\" add <project>\` so IDEs see them too:"
+  for p in "${MISSING[@]}"; do echo "  - $p"; done
 fi
 
 dotnet build "$SOLUTION" -c Debug --nologo
+for proj in "${MISSING[@]}"; do
+  dotnet build "$proj" -c Debug --nologo
+done
 for proj in "${TEST_PROJECTS[@]}"; do
-  echo ">> coverage: $proj"
-  dotnet test "$proj" --no-build \
-    --collect "Code Coverage;Format=cobertura" \
-    --settings "$RUNSETTINGS" \
-    --results-directory "$RESULTS_DIR" \
-    --logger "trx" \
-    ${TEST_FILTER:+--filter "$TEST_FILTER"}
+  if [[ -n "$CHECK_ONLY" ]]; then
+    echo ">> test: $proj"
+    dotnet test "$proj" --no-build \
+      --results-directory "$RESULTS_DIR" \
+      --logger "trx" \
+      ${TEST_FILTER:+--filter "$TEST_FILTER"}
+  else
+    echo ">> coverage: $proj"
+    dotnet test "$proj" --no-build \
+      --collect "Code Coverage;Format=cobertura" \
+      --settings "$RUNSETTINGS" \
+      --results-directory "$RESULTS_DIR" \
+      --logger "trx" \
+      ${TEST_FILTER:+--filter "$TEST_FILTER"}
+  fi
 done
 
 # Backstop: every discovered test project must have produced a .trx. `dotnet test --logger trx`
@@ -119,6 +136,11 @@ if [[ "${TRX_COUNT:-0}" -lt "${#TEST_PROJECTS[@]}" ]]; then
     echo "trusting the coverage number (this is the silent-undercount trap)."
   } >&2
   exit 1
+fi
+
+if [[ -n "$CHECK_ONLY" ]]; then
+  echo "CHECK_ONLY: build and ${#TEST_PROJECTS[@]} test project(s) passed."
+  exit 0
 fi
 
 # ReportGenerator merges multiple cobertura inputs natively. Do NOT use `dotnet-coverage merge`
