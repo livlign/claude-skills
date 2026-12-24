@@ -12,6 +12,16 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Kit 1.0 repos (manifest schema 2) use unit-report.sh, which runs from the kit and is never copied
+# into the repo.
+if grep -qE '^schema_version:[[:space:]]*2' .claude/coverage/refs/coverage-manifest.yml 2>/dev/null; then
+  if [[ ! -f "$HERE/unit-report.sh" ]]; then
+    echo "This repo uses coverage kit 1.0. Run the report from the kit: bash <kit>/scripts/unit-report.sh" >&2
+    exit 2
+  fi
+  exec bash "$HERE/unit-report.sh" "${1:-}"
+fi
 REFS="$HERE/../refs"
 REPORTS="$HERE/../reports"
 SOLUTION="${1:-}"
@@ -47,7 +57,7 @@ if [[ "${KIT_AUTO_UPDATE:-1}" != "0" && -f "$HERE/kit-sync.py" && -z "${KIT_SYNC
   set -e
   if [[ "$SYNC_STATUS" -eq 10 ]]; then
     echo "[kit-sync] report.sh itself was updated; re-running the new version."
-    KIT_SYNC_REEXEC=1 exec "$HERE/report.sh" "$@"
+    KIT_SYNC_REEXEC=1 exec bash "$HERE/report.sh" "$@"
   elif [[ "$SYNC_STATUS" -ne 0 ]]; then
     echo "[kit-sync] sync failed (exit $SYNC_STATUS); continuing with the installed copies." >&2
   fi
@@ -69,7 +79,7 @@ echo "KIT_DRIFT=$(python "$HERE/coverage-gate.py" --manifest "$MANIFEST" --print
 echo "FILE_FILTER=$FILE_FILTER"
 
 # 2. Collect (auto-detects the .sln if not passed).
-"$HERE/run-coverage.sh" "$SOLUTION" "$OUTPUT_DIR" "$REFS/coverage.runsettings" "$FILE_FILTER"
+bash "$HERE/run-coverage.sh" "$SOLUTION" "$OUTPUT_DIR" "$REFS/coverage.runsettings" "$FILE_FILTER"
 
 # 3. Join + gate + format. Tee the Markdown to the committed reports dir; emit HTML beside it.
 # Set BASE=<ref> (e.g. BASE=origin/master) to preview the PR gate locally — adds diff-coverage

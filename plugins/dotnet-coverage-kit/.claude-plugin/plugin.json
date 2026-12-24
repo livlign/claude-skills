@@ -1,8 +1,8 @@
 {
   "name": "dotnet-coverage-kit",
   "displayName": "dotnet Coverage Kit",
-  "version": "0.17.0",
-  "description": "Characterization-test backfill and spec-test enforcement for .NET services. Deterministic C0/C1 measurement via dotnet-coverage, with a checked-in manifest that explains every inclusion and exclusion.",
+  "version": "1.1.0",
+  "description": "Unit test coverage for .NET services: covers everything a unit test can reach, and hands QA a plain-language list of what it cannot, with reason and proof. A scanner decides the split from the code on every run.",
   "author": {
     "name": "livlign"
   },

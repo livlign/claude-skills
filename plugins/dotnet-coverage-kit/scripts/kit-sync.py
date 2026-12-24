@@ -39,6 +39,7 @@ TOOLS = {
     "scripts/run-coverage.sh": ".claude/coverage/tools/run-coverage.sh",
     "scripts/report.sh": ".claude/coverage/tools/report.sh",
     "scripts/kit-sync.py": ".claude/coverage/tools/kit-sync.py",
+    "scripts/pre-push-check.sh": ".claude/coverage/tools/pre-push-check.sh",
 }
 
 # Seeded when missing, never overwritten: the repo is expected to tune these.
@@ -284,6 +285,30 @@ def check_workflow(repo, production_branch):
     return findings
 
 
+def check_prepush_hook(repo):
+    """Report when the repo has not wired pre-push-check.sh into its committed Claude Code settings.
+
+    Reported, never written: .claude/settings.json is shared team configuration (permissions, other
+    hooks), and merging into it unasked is the same failure as rewriting someone's CI.
+    """
+    path = os.path.join(repo, ".claude", "settings.json")
+    try:
+        body = read(path)
+    except Exception:
+        body = ""
+    if "pre-push-check.sh" in body:
+        if "CLAUDE_PROJECT_DIR" not in body:
+            return ["the pre-push hook command uses a relative path; use "
+                    "`bash \"$CLAUDE_PROJECT_DIR/.claude/coverage/tools/pre-push-check.sh\" <solution.sln>`. "
+                    "A relative path resolves against the shell's current directory, so a push from "
+                    "another repo runs the wrong copy and is blocked."]
+        return []
+    return ["the pre-push hook is not wired: add a PreToolUse `Bash` hook running "
+            "`bash .claude/coverage/tools/pre-push-check.sh <solution.sln>` to the committed "
+            ".claude/settings.json (see MIGRATIONS.md v0.18.0). Without it, a broken build or test "
+            "is first seen by CI, weeks later."]
+
+
 def main():
     ap = argparse.ArgumentParser(description="Sync a repo's installed coverage kit to this kit.")
     ap.add_argument("--repo", default=".", help="repo root (default: cwd)")
@@ -366,10 +391,18 @@ def main():
     man_path = os.path.join(repo, MANIFEST_REL)
     if os.path.isfile(man_path):
         text = original = read(man_path)
+        if re.search(r"^schema_version\s*:\s*2", text, re.M):
+            print("[kit-sync] kit 1.0 repo: scripts run from the kit, nothing to sync.")
+            return 0
         for ver, fn in AUTO_MIGRATIONS:
             text, note = fn(text)
             if note:
                 actions.append("manifest (v%s): %s" % (ver, note))
+        # 1.0 changes what is measured, so only coverage-redo may stamp it.
+        if semver and not _older(semver, "1.0.0"):
+            semver = "0.18.0"
+            if not args.quiet:
+                notes.append("kit 1.0 is available: this repo still classifies code by hand. Run `coverage-redo`.")
         text, note = stamp_kit_version(text, semver)
         if note:
             actions.append("manifest: %s" % note)
@@ -392,6 +425,7 @@ def main():
         notes.append("no %s here; run `coverage-init` first." % MANIFEST_REL)
 
     notes.extend(check_workflow(repo, args.production_branch))
+    notes.extend(check_prepush_hook(repo))
 
     if record_dirty and not args.check:
         save_record(repo, record)

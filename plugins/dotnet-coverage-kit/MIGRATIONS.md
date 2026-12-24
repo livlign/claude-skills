@@ -62,6 +62,89 @@ no kit checkout in sight (CI) is a silent no-op.
 
 ---
 
+## v1.1.0 The backfill is part of the kit, and tests may not reach private code by reflection
+
+Lessons from the first pilot repo (C0 62.6% to 99.1%, C1 56.3% to 95.5%, about 2,500 tests).
+
+- **Detect:** `kit_version` in the manifest is older than `1.1.0`.
+- **Apply:**
+  - Stamp `kit_version: "1.1.0"`.
+  - `.gitignore`: replace `.claude/coverage/reports/` with `.claude/coverage/reports/*` and
+    `!.claude/coverage/reports/qa-descriptions.json`, so the QA wording is committed.
+  - Optional: delete `.claude/coverage/history/` (the kit no longer writes trend snapshots).
+  - CI: if the repo still calls `.claude/coverage/tools/`, offer `templates/coverage-workflow.yml` (build and
+    test only, no coverage) and delete the copied tools the pre-push hook does not use.
+- **Gate:** `auto`. Nothing here moves a number. Two report changes can move them on the next run, and
+  both make them more honest:
+  - A private method that is only mentioned as a call on another object (`other.Name()`) is now dead code.
+    If a test reaches it by reflection, the report lists that test; delete the test, and the lines move to
+    "Dead code: delete".
+  - New section "Tests that call private code", and gate check `reflection` (off unless listed in
+    `gate.enforce`).
+- **New:** `scripts/measure.py`, `backfill-plan.py`, `backfill-setup.py`, `backfill-merge.py`, the
+  reworked `workflows/coverage-backfill.workflow.js` (generate, mutation review, fix, re-check), the
+  severity scale in `rules/unit-testing.base.md`, the gap reasons section and `unloaded.json` in the
+  report, and `templates/coverage-workflow.yml` (build and test only).
+
+---
+
+## v1.0.0 A scanner decides what is testable; reports and reasons leave git
+
+Hand-written classifications hid testable code. On the pilot repo, Adjusted C0 was
+83.5% of 21,601 lines (October 2026 report) and is 60.8% of about 39,000 under 1.0, before any new tests. Most of the code marked "cannot test" can
+be tested.
+
+- **Detect:** `schema_version` in the manifest is not `2`.
+- **Apply:** the `coverage-redo` skill. It replaces `exclusions`, `cannot_test`, `category_map` and `baseline`
+  with the scanner, keeps tests and `latent_bugs`, gitignores the reports, and moves CI to
+  `scripts/unit-report.sh`. Keep `pre-push-check.sh` and `run-coverage.sh` in `.claude/coverage/tools/`
+  if the repo's hook uses them; the other copied scripts go once CI no longer calls them.
+- **Gate:** `sign-off`. The Adjusted number changes meaning and usually drops. Never apply it silently;
+  `kit-sync.py` will not stamp 1.0.0 on an older manifest.
+- **Removed from the kit:** the classification sweep, the committed `CANNOT-TEST.md`, the ratchet baseline and
+  the CI workflow template. `coverage-gate.py` and `report.sh` still work for repos that have not moved.
+
+---
+
+## v0.18.0 New test projects no longer break CI, and a pre-push hook catches the rest locally
+
+**Detect:** `.claude/coverage/tools/pre-push-check.sh` is absent, OR the committed
+`.claude/settings.json` has no hook running it, OR the coverage workflow invokes
+`./.claude/coverage/tools/run-coverage.sh` without `bash`.
+
+**Apply:** three changes, from a review of 66 red coverage runs across six repos. About 70% were not
+caused by the change under review: 29 were a new test project missing from the `.sln`, the rest were
+CI plumbing. The remainder were real (test code not updated after a production change, a failing
+test) but surfaced only at the PR into master, weeks after the change merged to an integration branch.
+
+1. `run-coverage.sh` builds a discovered test project that is not in the solution instead of
+   hard-failing. Its tests run and count, so the silent-undercount trap stays closed (the `.trx`
+   backstop still fails a project that produced nothing). It prints a NOTE listing those projects.
+2. New `pre-push-check.sh`, installed by `kit-sync`. Wired as a Claude Code `PreToolUse` hook in the
+   repo's COMMITTED `.claude/settings.json`, it builds the solution and runs every test project (via
+   `run-coverage.sh` with `CHECK_ONLY=1`, so discovery and build logic exist once) before Claude runs
+   `git push` or `gh pr create` in that repo, and blocks the call on failure. It skips non-.NET
+   changes, other repos, and a commit that already passed. `SKIP_PREPUSH_CHECK=1` in the environment
+   that launched Claude Code is the human override. Add to `.claude/settings.json` (merge, do not
+   replace existing keys):
+
+   ```json
+   { "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command",
+       "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/coverage/tools/pre-push-check.sh\" <solution.sln>",
+       "timeout": 1800, "statusMessage": "Pre-push: build + unit tests" } ] } ] } }
+   ```
+
+   Use `"$CLAUDE_PROJECT_DIR"` as shown, not a relative path: a relative path resolves against the
+   shell's current directory, so a `git push` run from ANOTHER repo's folder executed that repo's copy
+   with this repo's solution name and was blocked (seen in the first rollout).
+   Also gitignore `coverage/` if it is not already (the check writes its results there).
+3. Invoke the scripts through `bash` in the workflow (`bash ./.claude/coverage/tools/run-coverage.sh`)
+   and in `report.sh`. A checkout that lost the executable bit died with "Permission denied".
+
+**Gate:** `auto` for 1 and 3 (no effect on what is measured: the same tests run, now even when the
+`.sln` is incomplete). The hook in 2 changes every developer's push, so it lands as a reviewed edit
+to `.claude/settings.json` in its own PR; `kit-sync` reports it as missing but never writes it.
+
 ## v0.17.0 A repo-local tool edit survives a sync, and the test-project exclude belongs in the manifest
 
 **Detect:** `.claude/coverage/tools/.kit-installed.json` is absent, OR `run-coverage.sh` was edited
