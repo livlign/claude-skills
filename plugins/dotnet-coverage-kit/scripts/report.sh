@@ -12,6 +12,16 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Kit 1.0 repos (manifest schema 2) use unit-report.sh, which runs from the kit and is never copied
+# into the repo.
+if grep -qE '^schema_version:[[:space:]]*2' .claude/coverage/refs/coverage-manifest.yml 2>/dev/null; then
+  if [[ ! -f "$HERE/unit-report.sh" ]]; then
+    echo "This repo uses coverage kit 1.0. Run the report from the kit: bash <kit>/scripts/unit-report.sh" >&2
+    exit 2
+  fi
+  exec bash "$HERE/unit-report.sh" "${1:-}"
+fi
 REFS="$HERE/../refs"
 REPORTS="$HERE/../reports"
 SOLUTION="${1:-}"

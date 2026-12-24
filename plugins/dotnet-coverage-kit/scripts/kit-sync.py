@@ -391,10 +391,18 @@ def main():
     man_path = os.path.join(repo, MANIFEST_REL)
     if os.path.isfile(man_path):
         text = original = read(man_path)
+        if re.search(r"^schema_version\s*:\s*2", text, re.M):
+            print("[kit-sync] kit 1.0 repo: scripts run from the kit, nothing to sync.")
+            return 0
         for ver, fn in AUTO_MIGRATIONS:
             text, note = fn(text)
             if note:
                 actions.append("manifest (v%s): %s" % (ver, note))
+        # 1.0 changes what is measured, so only coverage-redo may stamp it.
+        if semver and not _older(semver, "1.0.0"):
+            semver = "0.18.0"
+            if not args.quiet:
+                notes.append("kit 1.0 is available: this repo still classifies code by hand. Run `coverage-redo`.")
         text, note = stamp_kit_version(text, semver)
         if note:
             actions.append("manifest: %s" % note)

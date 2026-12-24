@@ -15,7 +15,7 @@ A Claude Code plugin marketplace for open-source maintainers — README heroes, 
 | [repo-visuals](./plugins/repo-visuals) | `/plugin install repo-visuals@livlign` | Designs bespoke README hero visuals — animated GIF, static PNG, or animated SVG — through a structured discovery dialog. |
 | [repo-doctor](./plugins/repo-doctor) | `/plugin install repo-doctor@livlign` | Audits a repo's README against best-practice patterns and produces a prioritized P0/P1/P2 punch list of fixes. |
 | [pr-voice](./plugins/pr-voice) | `/plugin install pr-voice@livlign` | Rewrites thin PR descriptions in the repo's own PR voice, learned from its merged history and grounded in the diff. |
-| [dotnet-coverage-kit](./plugins/dotnet-coverage-kit) | `/plugin install dotnet-coverage-kit@livlign` | Backfills characterization + spec unit tests into .NET services and keeps C0/C1 coverage honest via a checked-in manifest and a CI gate. |
+| [dotnet-coverage-kit](./plugins/dotnet-coverage-kit) | `/plugin install dotnet-coverage-kit@livlign` | Covers everything a unit test can reach in .NET services, and hands QA a plain-language list of what it cannot, with reason and proof. |
 
 ---
 
@@ -123,19 +123,12 @@ Rewrites a thin or empty PR description the way **this repo** already writes the
 
 ## `dotnet-coverage-kit`
 
-Backfills unit tests into legacy .NET services and keeps coverage honest. It classifies every file **per method** — so a controller or a DbContext-bound god-class still contributes its testable slice instead of being written off wholesale — writes characterization tests for old code and spec tests for new, and measures deterministic C0/C1 via dotnet-coverage. A checked-in manifest explains why every file is tested, excluded, or can't-be-tested (each with a mitigation), and a CI gate (diff coverage + ratchet + scope guard) stops it slipping.
-
-**What a run looks like:**
+Covers everything a unit test can reach, and hands the rest to QA. A scanner reads the source on every run and decides which is which, so nobody labels files and nothing testable can hide. What a unit test cannot reach goes on a QA list in plain language, with the reason and the line of code that proves it. Reports are generated, never committed.
 
 ```
-> /coverage-init
-  detect projects → parallel sweep classifies every file (per-method carve-outs)
-  draft manifest → self-critique loop → you confirm only the gray areas
-> /generate-tests
-  characterize old code · spec new code → 100% of testable branches
-  genuinely untestable → manifest entry with a reason + mitigation
-> /coverage-report
-  deterministic C0/C1 → merge sets the baseline → CI gate on every PR
+> /coverage-init      one small config file, first report
+> /generate-tests     close the gaps, worklist comes from the report
+> /coverage-report    C0/C1, remaining gaps, QA list
 ```
 
 [Plugin source →](./plugins/dotnet-coverage-kit)

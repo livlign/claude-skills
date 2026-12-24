@@ -149,19 +149,11 @@ fi
 # Report types are deliberately single-file: the multi-file `Html` type writes one page PER
 # CLASS (hundreds of files that bury the entry point). `HtmlSummary` is one self-contained
 # summary.html. Set FULL_HTML=1 to also emit the drill-down site into html/site/ on demand.
-# ReportGenerator trend/delta snapshots — one XML per run. LOCAL-ONLY: .claude/coverage/history/
-# is gitignored (committing a snapshot per run is churn, and CI doesn't commit so it cannot build
-# cross-PR history anyway). The real persisted trend is the manifest floor + the report's Δ. For a
-# cross-checkout trend chart in CI, point HISTORY_DIR at a CI cache path instead.
-HISTORY_DIR="${HISTORY_DIR:-.claude/coverage/history}"
-mkdir -p "$HISTORY_DIR"
-
-# HtmlSummary already includes a Risk Hotspots section. -historydir adds trend/delta across runs.
+# No -historydir: trend snapshots pile up one file per run and the kit report does not use them.
 rm -rf "$OUTPUT_DIR/html"
 reportgenerator \
   -reports:"$RESULTS_DIR/**/*.cobertura.xml" \
   -targetdir:"$OUTPUT_DIR/html" \
-  -historydir:"$HISTORY_DIR" \
   -reporttypes:"HtmlSummary;MarkdownSummaryGithub;TextSummary;JsonSummary;Cobertura" \
   ${FILEFILTER:+-filefilters:"$FILEFILTER"}
 
@@ -169,7 +161,6 @@ if [[ "${FULL_HTML:-}" == "1" ]]; then
   reportgenerator \
     -reports:"$RESULTS_DIR/**/*.cobertura.xml" \
     -targetdir:"$OUTPUT_DIR/html/site" \
-    -historydir:"$HISTORY_DIR" \
     -reporttypes:"Html" \
     ${FILEFILTER:+-filefilters:"$FILEFILTER"}
 fi

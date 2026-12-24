@@ -45,7 +45,7 @@ KIT_VERSION = "2.5.0"
 # tracks the kit release, and is bumped alongside .claude-plugin/plugin.json). It exists so that any
 # run can compare itself against the manifest's `kit_version:` stamp and say "this repo has not been
 # brought up to the current kit yet" without anyone having to remember to ask. See MIGRATIONS.md.
-KIT_SEMVER = "0.18.0"
+KIT_SEMVER = "1.1.0"
 
 # Section 7's heading text, used both to emit the heading and to build the banner's jump anchor via
 # _slug(). One constant so the link and the target cannot drift apart.
