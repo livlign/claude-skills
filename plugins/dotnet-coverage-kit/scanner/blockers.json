@@ -1,0 +1,98 @@
+{
+  "blockers": [
+    {
+      "id": "redis",
+      "call": "^(RedisCacheFactory\\w*|ConnectionMultiplexer|RedLockFactory)\\.(Get|Connect|Create)\\w*",
+      "testType": "Integration",
+      "needs": "a running Redis server",
+      "why": "The code opens its own connection to Redis, so a test cannot give it a fake one.",
+      "unlock": "Pass the Redis connection in through the constructor."
+    },
+    {
+      "id": "http",
+      "new": "^HttpClient$",
+      "noArgsOnly": true,
+      "testType": "Integration",
+      "needs": "the real web service on the other end",
+      "why": "The code creates its own web client, so a test cannot stop it from calling the real service.",
+      "unlock": "Use an injected IHttpClientFactory."
+    },
+    {
+      "id": "raw-sql",
+      "call": "\\.(FromSql|FromSqlRaw|FromSqlInterpolated|SqlQuery|SqlQueryRaw|ExecuteSql|ExecuteSqlRaw|ExecuteSqlInterpolated|ExecuteSqlAsync|ExecuteSqlRawAsync|ExecuteSqlInterpolatedAsync)$",
+      "new": "^(SqlConnection|SqlCommand|SqlBulkCopy)$",
+      "testType": "Integration",
+      "needs": "a real SQL Server",
+      "why": "The code sends hand-written SQL that only SQL Server understands. A test database in memory cannot run it.",
+      "unlock": "None. This belongs in an integration test."
+    },
+    {
+      "id": "bulk-join",
+      "call": "\\.Batch(Update|Delete)(Async)?$",
+      "onJoinedQuery": true,
+      "testType": "Integration",
+      "needs": "a real SQL Server",
+      "why": "The code changes many records at once, picked by combining several tables. The bulk tool it uses writes that command in a form only SQL Server understands, so a test database in memory rejects it.",
+      "unlock": "Use ExecuteUpdate or ExecuteDelete, which a test database in memory can run."
+    },
+    {
+      "id": "own-db-connection",
+      "newDbContextWithConnection": true,
+      "testType": "Integration",
+      "needs": "a real SQL Server",
+      "why": "The code opens its own database connection from a connection string, so a test cannot swap in a test database.",
+      "unlock": "Inject the database context or a factory for it."
+    },
+    {
+      "id": "aws",
+      "new": "^Amazon\\w+Client$",
+      "call": "^S3Disk\\.Create\\w*",
+      "testType": "Integration",
+      "needs": "a real AWS account",
+      "why": "The code creates its own AWS client, so a test cannot replace it with a fake one.",
+      "unlock": "Inject the AWS client interface."
+    },
+    {
+      "id": "remote-config",
+      "call": "^ConfigSetting\\.Config$",
+      "noArgsOnly": true,
+      "testType": "Integration",
+      "needs": "the real AWS account with the application's settings files",
+      "why": "The code downloads the application's settings from AWS S3 while it runs, so a test cannot run it without the real AWS account.",
+      "unlock": "Pass the settings in, or call ConfigSetting.Config with excludeSensitiveConfig: true where the S3 settings are not needed."
+    },
+    {
+      "id": "external-process",
+      "new": "^(SmtpClient|TcpClient|FtpClient|SftpClient)$",
+      "call": "^(Process\\.Start|GrpcChannel\\.ForAddress)$",
+      "testType": "Integration",
+      "needs": "the real external system",
+      "why": "The code connects to an external system by itself, so a test cannot replace it.",
+      "unlock": "Put the connection behind an injected interface."
+    },
+    {
+      "id": "app-startup",
+      "startup": true,
+      "testType": "System",
+      "needs": "the whole application running",
+      "why": "This is the code that starts the application and connects its parts. It only means something when the application really starts.",
+      "unlock": "None. Starting the application is the test."
+    },
+    {
+      "id": "lambda-host",
+      "baseType": "^LambdaFunctionBase$",
+      "testType": "System",
+      "needs": "the AWS Lambda running with its real configuration",
+      "why": "Creating this class starts the whole Lambda (configuration and all services), so it cannot be created in a test.",
+      "unlock": "Keep this class thin and move any logic into an injected service."
+    },
+    {
+      "id": "razor-view",
+      "razor": true,
+      "testType": "System",
+      "needs": "a browser showing the real page",
+      "why": "This is a web page template. It has to be checked on screen.",
+      "unlock": "None. Check it in a UI test."
+    }
+  ]
+}

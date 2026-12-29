@@ -4,36 +4,12 @@ These rules are universal and identical across every repo. Repo-specific decisio
 (which projects are domain/application, what counts as a unit, mocking strategy for
 this stack) live in the per-repo overlay `.claude/coverage/refs/unit-testing.md` and in
 `.claude/coverage/refs/coverage-manifest.yml`. This file never names a specific project,
-namespace, or layer — it refers to roles defined in the manifest.
+namespace, or layer.
 
-## "Untestable" is a proven last resort, never an assumption or a shortcut
+## What is in scope
 
-Marking code untestable (any `exclusions` bucket, or a `cannot_test` entry) removes it from
-the coverage obligation — so it is the path of least resistance to a green gate, and the
-default bias must run the other way. Three rules make this concrete:
-
-1. **The unit of the untestable claim is the METHOD, never the file or folder.** A file, and
-   especially a whole folder (`Controllers/`, `**/Api/**`, an "Infrastructure" project), is
-   almost never uniformly untestable — a controller action validates and branches before it
-   delegates; an IO orchestrator has pure mapping/decision methods between its calls. Classify
-   the file by its dominant signal for reporting, but every deterministic branching method it
-   contains is a **carve-out** that stays in scope. A file-level or folder-level exclusion may
-   never silently swallow a testable method.
-
-2. **A signal is a reason to look, not a verdict.** "Uses `HttpClient`", "reads `DateTime.Now`",
-   "is a controller" are triggers to inspect, not conclusions. Confirm the untestable condition
-   actually holds — the dependency has no injected seam (not merely that infra is *mentioned*),
-   the nondeterministic value actually flows into the output you would assert (not just that the
-   type appears in the file). When the honest answer to "could a competent engineer test this
-   without changing source?" is yes or maybe, it is testable — classify it as target and let the
-   run-capture-fill loop prove it, rather than pre-declaring it untestable to save a cycle.
-
-3. **Every untestable claim carries its evidence and its exit.** An exclusion/`cannot_test`
-   entry states the objective signal that justifies it (cited at `file:line`) and — for
-   `cannot_test` — a **mitigation**: the specific source change that would make it testable
-   (extract `IClock`, inject the repository interface, move the pure slice out), or an explicit
-   "none — genuinely nondeterministic external boundary" when nothing would. `cannot_test` is
-   tracked debt with a way out, not a permanent exemption.
+`unit-scope.base.md` decides that, not the person or agent writing the test. A method on the worklist
+can be tested. "It is hard" is never a reason to drop it.
 
 ## Two modes
 
@@ -65,29 +41,21 @@ The required loop for each characterization test:
 4. Write that actual value into the assertion.
 5. Re-run until green.
 
-If the test genuinely cannot be executed (requires real infrastructure with no seam,
-depends on non-deterministic runtime state that flows into the asserted output), it does
-NOT get a predicted assertion. It goes to the cannot-test log in the manifest with a reason
-**and a mitigation** (see the untestable-is-a-last-resort rule above). A predicted value that
-happens to pass is worse than a logged exclusion: it freezes a number that was never the real
-output, silently.
+If a worklist method cannot be run even after trying the techniques in `unit-scope.base.md`, leave it
+uncovered and report exactly what stopped it, with file and line. It stays visible as a gap. Never write a
+predicted value and never exclude the method.
 
 **A test that does not compile is not evidence of untestable code.** A compile failure is
 almost always a test-authoring problem — a wrong mock setup, a missing reference the test
 project legitimately should carry, a constructor argument not yet stubbed. Fix the authoring
-problem and run the test. Only route to `cannot_test` when the unit genuinely cannot be
-constructed or exercised through any interface *after* the authoring causes are ruled out —
-never on the first red build.
+problem and run the test.
 
 Spec tests do not use this loop — their expected values come from the spec.
 
 ## No source changes during characterization backfill
 
 The characterization backfill adds tests only. It does not refactor source to make
-code testable. If a unit cannot be tested without changing source (no seam for a
-clock / id / random generator, hard-wired infrastructure), log it as `nondeterministic`
-or the appropriate category in the manifest and move on. Introducing seams is a
-separate, deliberate change made under spec rules, not part of the backfill.
+code testable. Introducing seams is a separate, deliberate change made under spec rules.
 
 This is the opposite of the spec-mode rule below, and that is intentional — the rules
 differ by mode.
@@ -125,10 +93,9 @@ frozen snapshot meaningless.
 
 ## Determinism seams
 
-Code reading wall-clock time, generated ids, or randomness directly cannot produce a
-stable C0/C1 result. In characterization mode these are logged as `nondeterministic`
-and excluded (no source change). In spec mode, new code must take an injected seam for
-these so it is testable.
+In characterization mode, assert around a clock, id or random value: it lies between two readings, is not
+empty, or the saved value equals the returned one. The rest of the result is asserted exactly. In spec mode,
+new code takes an injected seam so the value itself can be pinned.
 
 ## Structure and naming
 
@@ -149,3 +116,19 @@ When a signature changes, the tests that exercise it are part of that change —
 them in the same edit. A stale assertion on a removed parameter is relaxed or deleted,
 not left asserting dead behavior. A change that leaves the test project red is
 incomplete.
+
+## Latent bugs
+
+A characterization test pins what the code does, so a suspected bug stays green. Record each one under
+`latent_bugs` in the manifest with `severity`, `target`, `file`, `summary` (what is wrong and what it
+causes) and `pinned_by` (the exact test name). Grade by the worst realistic outcome:
+
+| Severity | Means | Examples |
+|---|---|---|
+| A | Security, or one studio reaches another studio's data | a query or validation without a studio filter; a hard-coded key; a blocklist that never matches; a token or permission check that can be skipped |
+| B | Data loss or corruption | an update that hits the wrong rows; an import that crashes half way and leaves partial data; a delete with no filter |
+| C | Unhandled exception, the user sees a 500 | a null result used without a check; `First()` where no row may exist |
+| D | Wrong result or missing logs, nothing breaks | wrong sort or paging; a swallowed error with no log; a check that can never fail |
+| E | Not a defect | dead code, a note for the developers |
+
+A, B and C count as "needs resolving" in the report. When in doubt between two grades, take the higher one.

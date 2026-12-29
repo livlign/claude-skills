@@ -22,7 +22,7 @@ Run:  python3 scripts/tests/test_coverage_gate.py
 Exit: 0 = pass (or SKIP if PyYAML unavailable and can't be installed), 1 = a failure.
 PyYAML is a documented kit dependency; CI installs it, so the test runs there.
 """
-import io, os, subprocess, sys, tempfile, textwrap
+import io, json, os, subprocess, sys, tempfile, textwrap
 
 GATE = os.path.join(os.path.dirname(__file__), "..", "coverage-gate.py")
 
@@ -325,6 +325,97 @@ jobs:
 """
 
 
+PREPUSH_SETTINGS = """{ "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command",
+  "command": "bash \\"$CLAUDE_PROJECT_DIR/.claude/coverage/tools/pre-push-check.sh\\" App.sln", "timeout": 1800 } ] } ] } }
+"""
+
+PREPUSH = os.path.join(os.path.dirname(__file__), "..", "pre-push-check.sh")
+
+# Stands in for run-coverage.sh so the hook's own decisions can be tested without dotnet: it records
+# each invocation and fails when STUB_FAIL=1, printing a compiler-style error the hook should surface.
+STUB_RUN_COVERAGE = """#!/usr/bin/env bash
+echo "called CHECK_ONLY=${CHECK_ONLY:-}" >> "$(git rev-parse --absolute-git-dir)/stub-calls"
+if [[ "${STUB_FAIL:-}" == "1" ]]; then
+  echo "Foo.cs(3,1): error CS1002: ; expected [/x/App.csproj]"
+  exit 1
+fi
+exit 0
+"""
+
+
+def prepush_checks():
+    """pre-push-check.sh: blocks a push from this repo when build/tests fail, and stays out of the way
+    for everything else (other commands, other repos, docs-only changes, a commit already checked,
+    the human override)."""
+    fails = 0
+    with tempfile.TemporaryDirectory() as repo, tempfile.TemporaryDirectory() as other:
+        def git(*a, cwd=repo):
+            subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c",
+                            "commit.gpgsign=false"] + list(a), cwd=cwd, check=True,
+                           capture_output=True)
+        git("init", "-q")
+        _write(repo, "App.sln", "sln")
+        _write(repo, "README.md", "x")
+        tools = os.path.join(repo, ".claude", "coverage", "tools")
+        os.makedirs(tools)
+        with io.open(os.path.join(tools, "pre-push-check.sh"), "w", newline=chr(10)) as fh:
+            fh.write(io.open(PREPUSH, encoding="utf-8").read())
+        with io.open(os.path.join(tools, "run-coverage.sh"), "w", newline=chr(10)) as fh:
+            fh.write(STUB_RUN_COVERAGE)
+        git("add", "-A"); git("commit", "-qm", "base")
+        git("update-ref", "refs/remotes/origin/master", "HEAD")
+        git("init", "-q", cwd=other)
+        calls_file = os.path.join(repo, ".git", "stub-calls")
+
+        def calls():
+            return len(open(calls_file).read().splitlines()) if os.path.exists(calls_file) else 0
+
+        def hook(command, **env):
+            payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": repo})
+            e = dict(os.environ); e.pop("SKIP_PREPUSH_CHECK", None); e.update(env)
+            p = subprocess.run(["bash", os.path.join(tools, "pre-push-check.sh"), "App.sln"],
+                               input=payload, capture_output=True, text=True, cwd=repo, env=e,
+                               encoding="utf-8", errors="replace")
+            return p.returncode, p.stdout + p.stderr
+
+        rc, out = hook("git push origin feature")
+        fails += check("prepush: no .NET change since origin/master -> skipped", rc == 0 and calls() == 0, out)
+
+        _write(repo, "Foo.cs", "class Foo {}"); git("add", "-A"); git("commit", "-qm", "code")
+
+        rc, out = hook("git status && dotnet build")
+        fails += check("prepush: a non-push command is ignored", rc == 0 and calls() == 0, out)
+        rc, out = hook("cd '%s' && git push origin x" % other.replace("\\", "/"))
+        fails += check("prepush: a push from ANOTHER repo is ignored", rc == 0 and calls() == 0, out)
+        rc, out = hook("git push origin --delete old-branch")
+        fails += check("prepush: deleting a remote branch is ignored", rc == 0 and calls() == 0, out)
+        rc, out = hook("git push -u origin feature", SKIP_PREPUSH_CHECK="1")
+        fails += check("prepush: SKIP_PREPUSH_CHECK=1 skips, and says so",
+                       rc == 0 and calls() == 0 and "NOT run" in out, out)
+
+        rc, out = hook("git push -u origin feature", STUB_FAIL="1")
+        fails += check("prepush: failing build BLOCKS the push (exit 2)", rc == 2 and calls() == 1, out)
+        fails += check("prepush: block message carries the compiler error",
+                       "BLOCKED" in out and "error CS1002" in out, out)
+        fails += check("prepush: runs in CHECK_ONLY mode", "CHECK_ONLY=1" in open(calls_file).read(), out)
+
+        rc, out = hook("FOO=1 gh pr create --base master --fill")
+        fails += check("prepush: gh pr create runs the check and passes", rc == 0 and calls() == 2, out)
+        rc, out = hook("git -C '%s' push" % repo.replace("\\", "/"))
+        fails += check("prepush: same commit already passed -> not re-run", rc == 0 and calls() == 2, out)
+        _write(repo, "Foo.cs", "class Foo { int x; }")
+        rc, out = hook("git push")
+        fails += check("prepush: a working-tree change invalidates the pass", rc == 0 and calls() == 3, out)
+        if os.name == "nt":
+            drive, rest = os.path.splitdrive(repo)
+            msys = "/" + drive[0].lower() + rest.replace("\\", "/")
+            _write(repo, "Foo.cs", "class Foo { int y; }")
+            rc, out = hook("cd %s && git push -q" % msys, STUB_FAIL="1")
+            fails += check("prepush: Git Bash drive path (cd /c/...) is recognised as this repo",
+                           rc == 2 and "BLOCKED" in out, out)
+    return fails
+
+
 def sync_checks():
     """kit-sync must update a stale repo, keep manifest comments, and be idempotent.
 
@@ -383,8 +474,20 @@ def sync_checks():
         fails += check("sync: an unfixed workflow is reported every run",
                        "triggers besides pull_request" in out2, out2)
 
-        # With the workflow corrected there is nothing left to say, and --quiet says nothing.
+        fails += check("sync: flags an unwired pre-push hook", "pre-push hook is not wired" in out2, out2)
+        _write(d, ".claude/settings.json", PREPUSH_SETTINGS.replace('\\"$CLAUDE_PROJECT_DIR/', ''))
+        rc_rel, out_rel = run()
+        fails += check("sync: flags a relative hook path", "uses a relative path" in out_rel, out_rel)
+        os.remove(os.path.join(d, ".claude", "settings.json"))
+        fails += check("sync: does NOT create .claude/settings.json",
+                       not os.path.exists(os.path.join(d, ".claude", "settings.json")), out2)
+        fails += check("sync: installs pre-push-check.sh",
+                       os.path.isfile(os.path.join(d, ".claude/coverage/tools/pre-push-check.sh".replace("/", os.sep))), out)
+
+        # With the workflow corrected and the hook wired there is nothing left to say, and --quiet
+        # says nothing.
         _write(d, ".github/workflows/coverage.yml", GOOD_WORKFLOW)
+        _write(d, ".claude/settings.json", PREPUSH_SETTINGS)
         rc3, out3 = run("--quiet")
         fails += check("sync: --quiet prints nothing when current and clean",
                        rc3 == 0 and out3.strip() == "", repr(out3))
@@ -572,6 +675,7 @@ def main():
         fails += enforcement_checks()
         fails += scope_guard_checks()
         fails += sync_checks()
+        fails += prepush_checks()
         fails += local_edit_checks()
 
         if fails:
