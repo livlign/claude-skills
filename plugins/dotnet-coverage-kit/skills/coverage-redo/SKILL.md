@@ -14,10 +14,15 @@ Follow `${CLAUDE_PLUGIN_ROOT}/MIGRATIONS.md`, entry 1.0.0. Read `rules/unit-scop
 3. **Check every "vendored" or "non-product" claim before keeping it.** Older manifests labelled the team's
    own files as third-party. Open a few files per folder and look for the licence header.
 4. **Run the report**, word the QA list, and compare.
-5. **Stop committing reports:** gitignore `.claude/coverage/reports/`, `git rm -r --cached` the old ones, and
-   remove `.claude/coverage/tools/` once CI no longer calls it (see "CI" in the README). Keep
-   `pre-push-check.sh` and `run-coverage.sh` there if the repo's hook uses them.
-6. **Tell the user plainly:** Adjusted usually drops. The code did not get worse. The old number left out
+5. **Stop committing reports:** gitignore `.claude/coverage/reports/*` (keep
+   `!.claude/coverage/reports/qa-descriptions.json`) and `git rm -r --cached` the old ones.
+6. **Replace CI in the same change. Not optional.** The old copied scripts cannot read a schema 2 manifest:
+   left in CI they print the old report with Adjusted equal to Raw. If a workflow calls
+   `.claude/coverage/tools/` (usually `.github/workflows/coverage.yml`), replace it with
+   `templates/coverage-workflow.yml`. Keep the old workflow's sibling checkouts, SDK setup and package-feed
+   login, and set `TEST_EXCLUDE` to `scope.test_project_exclude`. Then delete `.claude/coverage/tools/`,
+   except `pre-push-check.sh` and `run-coverage.sh` when the repo's pre-push hook uses them.
+7. **Tell the user plainly:** Adjusted usually drops. The code did not get worse. The old number left out
    code that can be tested. Show how many lines came back in scope and how few remain for QA.
 
 Do not generate tests in the same turn.

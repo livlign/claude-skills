@@ -1,7 +1,7 @@
 # Coverage config for this repo. Nothing here lists tested or untestable code: the kit's scanner works
 # that out from the source on every run.
 schema_version: 2
-kit_version: "1.1.0"
+kit_version: "1.1.1"
 
 # Goal for code that can be unit tested.
 target:

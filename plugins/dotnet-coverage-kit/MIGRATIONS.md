@@ -62,6 +62,26 @@ no kit checkout in sight (CI) is a silent no-op.
 
 ---
 
+## v1.1.1 Replacing the old CI is part of the migration
+
+A repo migrated to the schema 2 manifest kept its old CI, which ran the copied 0.x scripts. They cannot read
+the new manifest, so every PR showed the old report with Adjusted equal to Raw.
+
+- **Detect:** a workflow in `.github/workflows/` calls `.claude/coverage/tools/coverage-gate.py`,
+  `report.sh` or `run-coverage.sh`, and the manifest has `schema_version: 2`.
+- **Apply:**
+  - Stamp `kit_version: "1.1.1"`.
+  - Replace that workflow with `templates/coverage-workflow.yml` (build and run the unit tests only), keeping
+    its sibling checkouts, SDK setup and package-feed login.
+  - Delete `.claude/coverage/tools/` except `pre-push-check.sh` and `run-coverage.sh` when the pre-push hook
+    uses them.
+- **Gate:** `manual`. `kit-sync.py` does not touch schema 2 repos: run `coverage-redo` step 6, or make the
+  change by hand. CI stops printing coverage; numbers come from `unit-report.sh` run locally.
+- **Changed:** `coverage-redo` step 6 makes this a required part of the migration; `coverage-init` replaces
+  an old workflow instead of leaving it.
+
+---
+
 ## v1.1.0 The backfill is part of the kit, and tests may not reach private code by reflection
 
 Lessons from the first pilot repo (C0 62.6% to 99.1%, C1 56.3% to 95.5%, about 2,500 tests).
@@ -72,8 +92,8 @@ Lessons from the first pilot repo (C0 62.6% to 99.1%, C1 56.3% to 95.5%, about 2
   - `.gitignore`: replace `.claude/coverage/reports/` with `.claude/coverage/reports/*` and
     `!.claude/coverage/reports/qa-descriptions.json`, so the QA wording is committed.
   - Optional: delete `.claude/coverage/history/` (the kit no longer writes trend snapshots).
-  - CI: if the repo still calls `.claude/coverage/tools/`, offer `templates/coverage-workflow.yml` (build and
-    test only, no coverage) and delete the copied tools the pre-push hook does not use.
+  - CI: if the repo still calls `.claude/coverage/tools/`, replace it with `templates/coverage-workflow.yml`
+    (build and test only, no coverage) and delete the copied tools the pre-push hook does not use (see v1.1.1).
 - **Gate:** `auto`. Nothing here moves a number. Two report changes can move them on the next run, and
   both make them more honest:
   - A private method that is only mentioned as a call on another object (`other.Name()`) is now dead code.
@@ -96,13 +116,14 @@ be tested.
 
 - **Detect:** `schema_version` in the manifest is not `2`.
 - **Apply:** the `coverage-redo` skill. It replaces `exclusions`, `cannot_test`, `category_map` and `baseline`
-  with the scanner, keeps tests and `latent_bugs`, gitignores the reports, and moves CI to
-  `scripts/unit-report.sh`. Keep `pre-push-check.sh` and `run-coverage.sh` in `.claude/coverage/tools/`
+  with the scanner, keeps tests and `latent_bugs`, gitignores the reports, and replaces CI with
+  `templates/coverage-workflow.yml` (since v1.1.1; build and test only). Keep `pre-push-check.sh` and `run-coverage.sh` in `.claude/coverage/tools/`
   if the repo's hook uses them; the other copied scripts go once CI no longer calls them.
 - **Gate:** `sign-off`. The Adjusted number changes meaning and usually drops. Never apply it silently;
   `kit-sync.py` will not stamp 1.0.0 on an older manifest.
 - **Removed from the kit:** the classification sweep, the committed `CANNOT-TEST.md`, the ratchet baseline and
-  the CI workflow template. `coverage-gate.py` and `report.sh` still work for repos that have not moved.
+  the CI workflow template. `coverage-gate.py` and `report.sh` only work with a schema 1 manifest; with schema 2 they count all
+  code (Adjusted equals Raw), so CI must move in the same change.
 
 ---
 

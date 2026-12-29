@@ -25,4 +25,6 @@ with a clean tree. Set up and report only; generate tests in a later turn.
 7. **Show the user** every `vendored_paths` and `not_product` entry with its proof, the numbers, and the
    list of code no test project loads. Those two lists are the only scope decisions a person makes.
 
-CI and the pre-push hook: see "CI" in the README. Offer them, do not add them unasked.
+CI: if no workflow runs the unit tests on pull requests, offer `templates/coverage-workflow.yml`. If a
+workflow calls `.claude/coverage/tools/`, replace it with the template (`coverage-redo` step 6): those old
+scripts cannot read this manifest. The pre-push hook: see "CI" in the README; offer it, do not add it unasked.

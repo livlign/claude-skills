@@ -20,7 +20,7 @@
       "name": "dotnet-coverage-kit",
       "source": "./plugins/dotnet-coverage-kit",
       "description": "Unit test coverage for .NET services: covers everything a unit test can reach, and hands QA a plain-language list of what it cannot, with reason and proof. A scanner decides the split from the code on every run.",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "keywords": ["dotnet", "testing", "coverage", "characterization", "xunit"]
     },
     {
